@@ -1,0 +1,121 @@
+library(shiny)
+source("engine/robust_bounds.R", local = TRUE)
+source("model.R", local = TRUE)
+source("figures.R", local = TRUE)
+source("exports.R", local = TRUE)
+
+repo_url <- "https://github.com/cellis212/efc-welfare-bounds"
+efc_url <- "https://doi.org/10.1162/qjec.2010.125.3.877"
+market_input <- function(id, label, symbol) {
+  numericInput(id, tagList(label, tags$span(class = "symbol", symbol)),
+               efc_market[[id]], step = "any", width = "100%")
+}
+
+ui <- fluidPage(
+  title = "Welfare loss bounds | Jaspersen & Ellis",
+  tags$head(includeCSS("www/style.css")),
+  tags$header(class = "masthead",
+    div(class = "masthead-inner", span("Jaspersen & Ellis"),
+        tags$a(href = repo_url, "Source on GitHub", span(" ↗", "aria-hidden" = "true")))),
+  tags$main(class = "page",
+    div(class = "intro", h1("Welfare loss bounds"),
+        p("How much deadweight loss is consistent with the estimated slopes of demand and average cost at a break-even equilibrium?")),
+    div(class = "workspace",
+      tags$aside(class = "inputs",
+        div(class = "section-head", h2("Market inputs"), actionButton("reset", "Reset example", class = "text-button")),
+        p(class = "input-note", "Start with the ", tags$a(href = efc_url, "EFC (2010) example"), " or enter your own estimates."),
+        div(class = "input-grid",
+          market_input("N", "Market size", "N"), market_input("Qeq", "Equilibrium quantity", "Qₑ"),
+          market_input("Peq", "Equilibrium price", "Pₑ"),
+          market_input("beta", "Demand slope", "β"), market_input("delta", "Average-cost slope", "δ")),
+        div(class = "band-input", numericInput("r", tagList("Gradient band width", span(class = "symbol", "r")),
+                                                .2, step = "any", width = "100%"),
+            p("At 0.20, both slopes may deviate by up to 20% from their estimated values."),
+            uiOutput("band_note")),
+        tags$details(tags$summary("Input definitions"),
+          p("Enter market size and equilibrium quantity in the same units. For shares, set market size to 1."),
+          p("Use the price where demand equals the observed quantity and average cost equals price. Both slopes are derivatives with respect to that price."),
+          p("A band width of zero gives the affine estimate. A positive width allows the slopes to vary over prices."))),
+      div(class = "results-column",
+        tags$section(class = "summary-panel", "aria-live" = "polite", h2("Deadweight loss"), uiOutput("summary")),
+        conditionalPanel(condition = "output.has_bounds === 'valid'",
+          tags$section(class = "figure-panel",
+            div(class = "section-head figure-head", h2("Figure"),
+                selectInput("view", "Figure type", choices = setNames(names(figure_titles), figure_titles),
+                            selected = "min", selectize = FALSE, width = "auto")),
+            plotOutput("chart", height = "36vh"),
+            p(class = "caption", textOutput("caption", inline = TRUE)),
+            div(class = "export-row", uiOutput("downloads")))))),
+    tags$footer(tags$cite("Functional Form Robustness in Akerlovian Selection Markets"),
+                span("Johannes G. Jaspersen and Cameron M. Ellis"))))
+
+format_welfare <- function(x) {
+  if (x == 0 || (x >= .1 && x < 1e6)) return(formatC(x, format = "f", digits = 2, big.mark = ","))
+  format(signif(x, 4), trim = TRUE, scientific = x < .001 || x >= 1e6)
+}
+
+server <- function(input, output, session) {
+  market <- reactive(setNames(lapply(names(efc_market), function(id) input[[id]]), names(efc_market)))
+  observeEvent(input$reset, {
+    for (id in names(efc_market)) updateNumericInput(session, id, value = efc_market[[id]])
+    updateNumericInput(session, "r", value = .2)
+  })
+  state <- reactive({
+    tryCatch(list(fit = estimate_bounds(market(), input$r)),
+             error = function(e) list(error = conditionMessage(e)))
+  })
+  fit <- reactive({ req(state()$fit); state()$fit })
+  output$has_bounds <- renderText(if (is.null(state()$fit)) "invalid" else "valid")
+  outputOptions(output, "has_bounds", suspendWhenHidden = FALSE)
+
+  output$band_note <- renderUI({
+    limit <- tryCatch(admissible_band(market()), error = function(e) NULL)
+    if (!is.null(limit)) div(class = "range-note", strong("Supported range"), band_description(limit))
+  })
+  output$summary <- renderUI({
+    s <- state()
+    if (!is.null(s$error)) return(div(class = "input-error", strong("Check your inputs"), p(s$error)))
+    f <- s$fit
+    metric <- function(label, value) div(class = "metric", span(label), strong(format_welfare(value)))
+    unit <- if (identical(as.numeric(market()), as.numeric(efc_market))) {
+      "USD per eligible employee-year"
+    } else {
+      "Price × quantity units"
+    }
+    tagList(p(class = "units", unit, paste0("  ·  r = ", format(f$r, digits = 6))),
+            div(class = "metrics",
+                metric("Lower bound", f$min$DWL), metric("Affine estimate", f$point), metric("Upper bound", f$max$DWL)))
+  })
+
+  series <- reactive(band_sensitivity(fit()))
+  plotted_series <- reactive(if (identical(input$view, "sensitivity")) series() else NULL)
+  output$chart <- renderPlot({
+    req(input$view %in% names(figure_titles))
+    draw_figure(fit(), input$view, plotted_series())
+  }, res = 96, alt = "Market curves or sensitivity of deadweight-loss bounds for the selected inputs.")
+  output$caption <- renderText({
+    f <- fit()
+    if (input$view == "sensitivity") {
+      if (f$r == 0) return("At zero band width, the lower bound, affine estimate, and upper bound coincide.")
+      return("Dots show calculated bounds from zero to the selected width. Shading connects the evaluated widths. The dotted line marks the affine estimate.")
+    }
+    if (f$Qeq == f$N) return("The entire market is covered at the observed equilibrium. Deadweight loss is zero.")
+    "The filled dot marks the observed equilibrium and the open dot marks the efficient allocation. The shaded area is deadweight loss."
+  })
+  output$downloads <- renderUI({
+    f <- fit()
+    view <- input$view
+    req(view %in% names(figure_titles))
+    path <- tempfile(fileext = ".pdf")
+    on.exit(unlink(path))
+    write_figure_pdf(path, f, view, plotted_series())
+    code <- paste(figure_script(f, view), collapse = "\n")
+    file_link <- function(label, extension, uri) {
+      tags$a(class = "export-link", href = uri, download = paste0("welfare-bounds-", view, ".", extension), label)
+    }
+    tagList(file_link("Download PDF", "pdf", base64enc::dataURI(file = path, mime = "application/pdf")),
+            file_link("Download R code", "R", base64enc::dataURI(charToRaw(enc2utf8(code)), mime = "text/plain;charset=utf-8")))
+  })
+}
+
+shinyApp(ui, server)
