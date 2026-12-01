@@ -52,8 +52,10 @@ ui <- fluidPage(
             h2(class = "print-title", textOutput("print_title", inline = TRUE)),
             div(class = "section-head figure-head", h2("Figure"),
                 selectInput("view", "Figure type", choices = setNames(names(figure_titles), figure_titles),
-                            selected = "min", selectize = FALSE, width = "auto")),
-            plotOutput("chart", height = "36vh"),
+                            selected = "scenarios", selectize = FALSE, width = "auto")),
+            conditionalPanel(condition = "input.view === 'scenarios'",
+              div(class = "comparison-frame", plotOutput("comparison", height = "100%"))),
+            conditionalPanel(condition = "input.view !== 'scenarios'", plotOutput("chart", height = "36vh")),
             p(class = "caption", textOutput("caption", inline = TRUE)),
             div(class = "export-row",
                 tags$button(type = "button", class = "export-link", onclick = "window.print()", "Print figure"),
@@ -61,11 +63,6 @@ ui <- fluidPage(
                 figure_link("figure_code", "Download R code")))))),
     tags$footer(tags$cite("Functional Form Robustness in Akerlovian Selection Markets"),
                 span("Johannes G. Jaspersen and Cameron M. Ellis"))))
-
-format_welfare <- function(x) {
-  if (x == 0 || (x >= .1 && x < 1e6)) return(formatC(x, format = "f", digits = 2, big.mark = ","))
-  format(signif(x, 4), trim = TRUE, scientific = x < .001 || x >= 1e6)
-}
 
 server <- function(input, output, session) {
   market <- reactive(setNames(lapply(names(efc_market), function(id) input[[id]]), names(efc_market)))
@@ -107,10 +104,17 @@ server <- function(input, output, session) {
     sprintf("%s (r = %s)", figure_titles[[input$view]], format(fit()$r))
   })
   outputOptions(output, "print_title", suspendWhenHidden = FALSE)
+  output$comparison <- renderPlot({
+    draw_figure(fit(), "scenarios")
+  }, res = 96, execOnResize = TRUE, alt = reactive({
+    f <- fit()
+    sprintf("Deadweight loss by scenario. Main case (affine estimate) %s. Worst case (upper bound) %s. Best case (lower bound) %s.",
+            format_welfare(f$point), format_welfare(f$max$DWL), format_welfare(f$min$DWL))
+  }))
   output$chart <- renderPlot({
-    req(input$view %in% names(figure_titles))
+    req(input$view %in% names(figure_titles), input$view != "scenarios")
     draw_figure(fit(), input$view, plotted_series())
-  }, res = 96, alt = "Market curves or sensitivity of deadweight-loss bounds for the selected inputs.")
+  }, res = 96, execOnResize = TRUE, alt = "Market curves or sensitivity of deadweight-loss bounds for the selected inputs.")
   output$caption <- renderText({
     f <- fit()
     if (input$view == "sensitivity") {
@@ -118,6 +122,10 @@ server <- function(input, output, session) {
       return("Dots show calculated bounds from zero to the selected width. Shading connects the evaluated widths. The dotted line marks the affine estimate.")
     }
     if (f$Qeq == f$N) return("The entire market is covered at the observed equilibrium. Deadweight loss is zero.")
+    if (input$view == "scenarios") {
+      if (f$r == 0) return("At zero band width, all three scenarios coincide. Each shaded area equals the affine deadweight loss.")
+      return("Each panel shades the area between demand and marginal cost from the observed quantity to the efficient quantity. The main case uses affine curves. The worst and best cases give the upper and lower bounds.")
+    }
     "The filled dot marks the observed equilibrium and the open dot marks the efficient allocation. The shaded area is deadweight loss."
   })
   output$figure_pdf <- downloadHandler(

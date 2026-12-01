@@ -62,12 +62,16 @@ details p { margin: 9px 0 0; }
 .metric:nth-child(2) { border-color: #acada1; }
 .metric span { display: block; color: var(--muted); font-size: 13px; font-weight: 550; }
 .metric strong { display: block; font: 500 clamp(24px, 3.4vw, 48px)/1.17 var(--serif); letter-spacing: -.04em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.figure-panel { margin-top: 16px; }
+.figure-panel { margin-top: 16px; container-type: inline-size; }
 .figure-head { margin-bottom: 14px; }
 .figure-head label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .figure-head select { font-size: 13px; background: #f9faf7; padding-right: 4px; max-width: 100%; }
 .figure-head .shiny-input-container { max-width: 75%; }
 #chart { min-height: 270px; max-height: 355px; }
+.comparison-frame { height: 300px; }
+@container (max-width: 599px) {
+  .comparison-frame { height: 820px; }
+}
 .caption { font-size: 13px; margin: 8px 0 14px; }
 .export-row { border-top: 1px solid var(--rule); padding-top: 13px; display: flex; flex-wrap: wrap; gap: 10px; }
 .export-link { display: inline-block; background: white; border: 1px solid #a8b9ae; border-radius: 4px; padding: 7px 12px; color: var(--teal); font-size: 13px; font-weight: 650; }
@@ -95,5 +99,7 @@ footer { border-top: 1px solid var(--rule); padding: 15px 0 25px; margin-top: 26
   .print-title { display: block; margin-bottom: 1em; font-size: 18pt; }
   #chart { height: auto !important; min-height: 0; max-height: none; }
   #chart img { max-width: 100%; height: auto !important; }
+  .comparison-frame, #comparison { height: auto !important; }
+  #comparison img { max-height: 190mm; max-width: 100%; width: auto !important; height: auto !important; }
   .caption { color: black; }
 }

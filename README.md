@@ -21,7 +21,9 @@ Both slopes must be evaluated at the same equilibrium. Algorithm 1 requires `del
 
 ## Print or edit a figure
 
-Choose the lower-bound market curves, upper-bound market curves, or bounds across band widths. **Print figure** opens your browser’s print dialog for the selected chart. **Download PDF** saves a vector PDF. **Download R code** saves one self-contained script with the current inputs, solver, and plot. You can adapt the figure code for your own analysis. Edit the settings at the top of the script to change the estimates, colors, figure type, grid size, or PDF dimensions. Run it with base R, for example `Rscript welfare-bounds-min.R`.
+The default figure compares the **main case** (affine estimate), **worst case** (upper bound), and **best case** (lower bound) on the same price and quantity axes. Each panel shades the deadweight loss between demand and marginal cost from the observed quantity to the efficient quantity. In the insurance example the affine case gives the usual DWL triangle. The bound cases follow their own curves, including any kinks. You can also select any single scenario or show how the bounds change across band widths.
+
+**Print figure** opens your browser’s print dialog for the selected chart. **Download PDF** saves a vector PDF. **Download R code** saves a self-contained script with the current inputs, solver, and plot. Edit the settings at the top to change the estimates, colors, figure type, grid size, or PDF dimensions. Run it with base R, for example `Rscript welfare-bounds-scenarios.R`.
 
 The default solver evaluates 10,001 candidate switching prices. A finite grid can leave the reported minimum slightly above and maximum slightly below the exact extrema. Increase `n_grid` in the downloaded script to check numerical precision. In the sensitivity figure, the dots are calculated bounds at the displayed widths. The lines interpolate between them.
 

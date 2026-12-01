@@ -15,6 +15,23 @@ stopifnot(identical(round(values(f20), 2), c(4.62, 9.50, 19.33)),
 zero <- estimate_bounds(efc_market, 0)
 full <- estimate_bounds(modifyList(efc_market, list(Qeq = 1)), .2)
 stopifnot(all(values(zero) == f20$point), all(values(full) == 0))
+
+# Integrate the actual polygon heights against quantity, including both sides
+# of marginal-cost jumps and any positive wedge at full market capacity.
+shaded_area <- function(pair) {
+  pieces <- Filter(function(piece) piece$shaded[1L], market_geometry(pair))
+  sum(vapply(pieces, function(piece) {
+    wedge <- piece$P - piece$MC
+    sum(-diff(piece$D) * (head(wedge, -1L) + tail(wedge, -1L)) / 2)
+  }, numeric(1)))
+}
+capped <- estimate_bounds(modifyList(efc_market, list(N = .65)), .45)
+for (f in list(f20, f45, estimate_bounds(efc_market, .9), zero, full, capped)) {
+  pairs <- scenario_pairs(f)
+  targets <- c(main = f$point, max = f$max$DWL, min = f$min$DWL)
+  stopifnot(identical(vapply(pairs, function(pair) pair$DWL, numeric(1)), targets),
+            all(abs(vapply(pairs, shaded_area, numeric(1)) - targets) <= 3e-7 * pmax(targets, 1e-8)))
+}
 series <- band_sensitivity(f20)
 stopifnot(all(diff(series$lower) <= 0), all(diff(series$upper) >= 0),
           identical(tail(series$upper, 1L), f20$max$DWL), identical(series$r[1], 0))
@@ -33,8 +50,10 @@ expect_error(estimate_bounds(modifyList(limited, list(Qeq = 1.1)), .1), "exceed"
 expect_error(estimate_bounds(list(N = 1, Peq = 1, Qeq = .5, beta = -.25, delta = .25), 0), "equilibrium restriction")
 
 testServer(server, {
-  do.call(session$setInputs, c(efc_market, list(r = .2, view = "min")))
+  do.call(session$setInputs, c(efc_market, list(r = .2, view = "scenarios")))
   stopifnot(output$has_bounds == "valid", grepl("USD per eligible", output$summary$html),
+            grepl("worst and best", output$caption, fixed = TRUE),
+            any(startsWith(readLines(output$figure_code), 'view <- "scenarios"')),
             identical(readBin(output$figure_pdf, "raw", 5L), charToRaw("%PDF-")))
   session$setInputs(Qeq = 2)
   stopifnot(output$has_bounds == "invalid", grepl("cannot exceed", output$summary$html))
@@ -66,4 +85,4 @@ for (f in list(zero, full)) {
     stopifnot(identical(readBin(path, "raw", 5L), charToRaw("%PDF-")))
   }
 }
-message("Checked reference bounds, eligibility, Shiny outputs and standalone PDF reproduction.")
+message("Checked reference bounds, shaded areas in all three scenarios, eligibility, Shiny outputs and standalone PDF reproduction.")

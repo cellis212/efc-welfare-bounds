@@ -1,45 +1,106 @@
-figure_titles <- c(min = "Lower-bound market curves", max = "Upper-bound market curves",
+scenario_labels <- c(main = "Main case", max = "Worst case", min = "Best case")
+figure_titles <- c(scenarios = "Deadweight loss by scenario", main = "Main case (affine)",
+                   max = "Worst case (upper bound)", min = "Best case (lower bound)",
                    sensitivity = "Bounds across band widths")
 figure_colors <- c(demand = "#163D45", average = "#A3542D", marginal = "#167468",
-                   area = "#CFE7DE", grid = "#E4E9E6")
+                   area = "#A5D7C6", grid = "#E4E9E6")
 
-market_figure <- function(result, view, colors) {
-  pair <- result[[view]]
-  P <- result$Peq
+format_welfare <- function(x) {
+  if (x == 0 || (x >= .1 && x < 1e6)) return(formatC(x, format = "f", digits = 2, big.mark = ","))
+  format(signif(x, 4), trim = TRUE, scientific = x < .001 || x >= 1e6)
+}
+
+scenario_pairs <- function(result) {
+  affine <- affine_fit(result[names(efc_market)])
+  list(main = affine$min, max = result$max, min = result$min)
+}
+
+market_xlim <- function(result, pairs) {
   Q <- result$Qeq
-  if (Q == result$N) {
-    plot(Q, P, pch = 19, col = colors["demand"], xlab = "Quantity", ylab = "Price",
-         xlim = c(0, Q), ylim = c(0, 1.15 * P), las = 1)
-    legend("topleft", "Full coverage at equilibrium", pch = 19, bty = "n", col = colors["demand"])
-    return(invisible(NULL))
-  }
-  efficient_quantity <- function(p) demand_curve(p$P_0, p)$D
-  extent <- max(efficient_quantity(result$min), efficient_quantity(result$max)) - Q
-  xlim <- c(Q, min(result$N, Q + 1.12 * extent))
-  plot(NA, xlim = xlim, ylim = c(0, 1.18 * P), xlab = "Quantity", ylab = "Price", las = 1)
-  abline(h = axTicks(2), col = colors["grid"])
+  efficient <- vapply(pairs, function(pair) demand_curve(pair$P_0, pair)$D, numeric(1))
+  extent <- max(efficient) - Q
+  if (extent <= 0) return(c(0, Q))
+  c(max(0, Q - .05 * extent), min(result$N, Q + 1.10 * extent))
+}
 
-  # Sample both sides of each kink so a jump in marginal cost stays a jump.
-  knots <- c(pair$P_0, pair$tau, pair$t_0, pair$v_s)
-  prices <- c(seq(pair$P_N, P, length.out = 1001), knots, knots - P * 1e-12, knots + P * 1e-12)
-  curve <- demand_curve(sort(unique(prices[prices >= pair$P_N & prices <= P])), pair)
-  curve$AC <- P + pair$a * (curve$P - P)
-  curve$MC <- curve$AC - pair$a * curve$D / curve$s
-  pieces <- split(curve, curve$stretch)
-  for (piece in pieces) {
-    area <- piece[piece$P >= pair$P_0, ]
-    if (nrow(area) > 1L) {
-      polygon(c(area$D, rev(area$D)), c(area$P, rev(area$MC)), col = colors["area"], border = NA)
+market_geometry <- function(pair) {
+  # Split at the efficient price and every change in slope. At a kink the
+  # adjacent pieces share quantity and price but can have different marginal costs.
+  cuts <- c(pair$P_N, pair$P_0, pair$t_0, pair$tau, pair$v_s, pair$Peq)
+  cuts <- sort(unique(cuts[cuts >= pair$P_N & cuts <= pair$Peq]))
+  Map(function(lo, hi) {
+    interior <- demand_curve(lo + (hi - lo) / 2, pair)
+    curve <- demand_curve(seq(lo, hi, length.out = 501L), pair)
+    curve$AC <- pair$Peq + pair$a * (curve$P - pair$Peq)
+    curve$MC <- if (pair$kind == "max" && interior$stretch == 1L) {
+      0  # The nonnegative marginal-cost constraint binds throughout this piece.
+    } else if (pair$kind == "max" && interior$stretch == 3L) {
+      curve$P  # The welfare wedge is zero throughout this piece.
+    } else {
+      curve$AC - pair$a * curve$D / interior$s
     }
+    curve$shaded <- lo >= pair$P_0
+    curve
+  }, head(cuts, -1L), tail(cuts, -1L))
+}
+
+market_panel <- function(pair, xlim, colors, label = NULL, show_y = TRUE) {
+  plot(NA, xlim = xlim, ylim = c(0, 1.08 * pair$Peq), xlab = "Quantity",
+       ylab = if (show_y) "Price" else "", xaxt = "n", yaxt = "n", las = 1)
+  xticks <- pretty(xlim, n = 4)
+  axis(1, at = xticks[xticks >= par("usr")[1] & xticks <= par("usr")[2]])
+  yticks <- axTicks(2)
+  abline(h = yticks, col = colors["grid"])
+  if (show_y) axis(2, at = yticks, las = 1)
+  if (!is.null(label)) {
+    mtext(label, side = 3, line = 1.35, adj = 0, font = 2, col = colors["demand"])
+    mtext(paste("DWL =", format_welfare(pair$DWL)), side = 3, line = .12, adj = 0, cex = .85, col = "#425453")
   }
-  for (piece in pieces) lines(piece$D, piece$MC, lty = 3, lwd = 2.2, col = colors["marginal"])
-  lines(curve$D, curve$AC, lty = 2, lwd = 2, col = colors["average"])
-  lines(curve$D, curve$P, lwd = 2.4, col = colors["demand"])
-  points(Q, P, pch = 19, col = colors["demand"])
-  points(efficient_quantity(pair), pair$P_0, pch = 21, bg = "white", col = colors["demand"])
-  legend("top", c("Demand", "Average cost", "Marginal cost"), horiz = TRUE, bty = "n",
-         lty = c(1, 2, 3), lwd = 2, col = colors[c("demand", "average", "marginal")], cex = .80,
-         seg.len = 1.5, x.intersp = .6)
+  pieces <- market_geometry(pair)
+  shaded <- Filter(function(piece) piece$shaded[1L], pieces)
+  for (area in shaded) {
+    polygon(c(area$D, rev(area$D)), c(area$P, rev(area$MC)), col = colors["area"], border = NA)
+  }
+  if (length(shaded)) {
+    ends <- rbind(head(shaded[[1L]], 1L), tail(shaded[[length(shaded)]], 1L))
+    segments(ends$D, ends$MC, ends$D, ends$P, col = colors["marginal"])
+  }
+  for (piece in pieces) {
+    lines(piece$D, piece$AC, lty = 2, lwd = 1.6, col = colors["average"])
+    lines(piece$D, piece$MC, lty = 3, lwd = 2.2, col = colors["marginal"])
+    lines(piece$D, piece$P, lwd = 2, col = colors["demand"])
+  }
+  points(pair$Qeq, pair$Peq, pch = 19, col = colors["demand"])
+  if (pair$P_0 < pair$Peq) {
+    points(demand_curve(pair$P_0, pair)$D, pair$P_0, pch = 21, bg = "white", col = colors["demand"])
+  }
+}
+
+market_figure <- function(result, view, colors, title) {
+  pairs <- scenario_pairs(result)
+  xlim <- market_xlim(result, pairs)
+  selected <- if (view == "scenarios") names(pairs) else view
+  stacked <- length(selected) > 1L && par("din")[2] > par("din")[1]
+  panels <- seq_along(selected)
+  arrangement <- if (stacked) matrix(c(panels, length(panels) + 1L), ncol = 1L) else
+    rbind(panels, rep(length(panels) + 1L, length(panels)))
+  legend_height <- if (par("din")[1] < 5) .80 else .55
+  layout(arrangement, heights = c(rep(1, nrow(arrangement) - 1L), lcm(2.54 * legend_height)))
+  par(oma = c(0, 0, if (title) 2 else 0, 0), mar = c(3, 3.3, 2.9, .6),
+      cex = 1, mex = .86, cex.axis = .82, cex.lab = .88, mgp = c(1.95, .55, 0))
+  for (id in selected) {
+    market_panel(pairs[[id]], xlim, colors, scenario_labels[[id]], show_y = stacked || id == selected[1L])
+  }
+  par(mar = rep(0, 4))
+  plot.new()
+  legend("center", c("Demand", "Average cost", "Marginal cost", "Deadweight loss", "Equilibrium", "Efficient allocation"),
+         ncol = if (par("din")[1] < 5) 2 else 3, bty = "n", cex = .78,
+         lty = c(1, 2, 3, 0, 0, 0), lwd = 2, pch = c(NA, NA, NA, 22, 19, 21),
+         col = colors[c("demand", "average", "marginal", "marginal", "demand", "demand")],
+         pt.bg = c(NA, NA, NA, colors["area"], NA, "white"), pt.cex = 1.25,
+         text.col = "#263D3E", seg.len = 1.5, x.intersp = .6)
+  if (title) mtext(sprintf("%s (r = %s)", figure_titles[[view]], format(result$r)),
+                   side = 3, outer = TRUE, line = .5, font = 2, col = colors["demand"])
 }
 
 sensitivity_figure <- function(result, series, colors) {
@@ -61,20 +122,22 @@ sensitivity_figure <- function(result, series, colors) {
 
 draw_figure <- function(result, view, series = NULL, colors = figure_colors, title = FALSE) {
   stopifnot(view %in% names(figure_titles))
-  old_par <- par(mar = c(3.5, 4.4, if (title) 2.8 else .5, 1), mgp = c(2.45, .65, 0),
+  old_par <- par(no.readonly = TRUE)
+  on.exit(par(old_par))
+  par(mar = c(3.5, 4.4, if (title) 2.8 else .5, 1), mgp = c(2.45, .65, 0),
                  bty = "l", tcl = -.25, col.axis = "#425453", col.lab = "#263D3E",
                  fg = "#879792", family = "sans")
-  on.exit(par(old_par))
   if (view == "sensitivity") {
     sensitivity_figure(result, series, colors)
+    if (title) title(main = sprintf("%s  (r = %s)", figure_titles[[view]], format(result$r)),
+                     adj = 0, cex.main = 1.1, col.main = colors["demand"])
   } else {
-    market_figure(result, view, colors)
+    market_figure(result, view, colors, title)
   }
-  if (title) title(main = sprintf("%s  (r = %s)", figure_titles[[view]], format(result$r)),
-                   adj = 0, cex.main = 1.1, col.main = colors["demand"])
 }
 
-write_figure_pdf <- function(file, result, view, series = NULL, width = 7.5, height = 4.7, colors = figure_colors) {
+write_figure_pdf <- function(file, result, view, series = NULL, width = if (view == "scenarios") 10 else 7.5,
+                             height = 4.7, colors = figure_colors) {
   grDevices::pdf(file, width = width, height = height, useDingbats = FALSE, title = figure_titles[[view]])
   on.exit(grDevices::dev.off())
   draw_figure(result, view, series, colors, title = TRUE)
