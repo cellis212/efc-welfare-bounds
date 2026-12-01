@@ -35,12 +35,12 @@ expect_error(estimate_bounds(list(N = 1, Peq = 1, Qeq = .5, beta = -.25, delta =
 testServer(server, {
   do.call(session$setInputs, c(efc_market, list(r = .2, view = "min")))
   stopifnot(output$has_bounds == "valid", grepl("USD per eligible", output$summary$html),
-            grepl("welfare-bounds-min.pdf", output$downloads$html, fixed = TRUE))
+            identical(readBin(output$figure_pdf, "raw", 5L), charToRaw("%PDF-")))
   session$setInputs(Qeq = 2)
   stopifnot(output$has_bounds == "invalid", grepl("cannot exceed", output$summary$html))
   session$setInputs(Qeq = .6, r = .45, view = "sensitivity")
   stopifnot(output$has_bounds == "valid", grepl("Price × quantity", output$summary$html),
-            grepl("welfare-bounds-sensitivity.R", output$downloads$html, fixed = TRUE))
+            any(startsWith(readLines(output$figure_code), 'view <- "sensitivity"')))
 })
 
 # The exported file must also work in an empty directory with only base R.

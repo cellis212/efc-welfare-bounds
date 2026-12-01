@@ -32,6 +32,11 @@ jobs:
         run: |
           shinylive::export('app', 'site', assets_version = '0.10.12', wasm_packages = FALSE,
                             template_params = list(title = 'Welfare loss bounds'))
+      - name: Test browser downloads
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser-test"
+          "$RUNNER_TEMP/browser-test/bin/pip" install --quiet playwright==1.56.0
+          "$RUNNER_TEMP/browser-test/bin/python" tests/browser.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

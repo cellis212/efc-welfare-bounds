@@ -11,6 +11,12 @@ market_input <- function(id, label, symbol) {
                efc_market[[id]], step = "any", width = "100%")
 }
 
+figure_link <- function(id, label) {
+  # A same-frame navigation lets the browser app serve the attachment through its service worker.
+  tags$a(id = id, class = "shiny-download-link export-link disabled", href = "",
+         "aria-disabled" = "true", tabindex = "-1", label)
+}
+
 ui <- fluidPage(
   title = "Welfare loss bounds | Jaspersen & Ellis",
   tags$head(includeCSS("www/style.css")),
@@ -48,7 +54,9 @@ ui <- fluidPage(
                             selected = "min", selectize = FALSE, width = "auto")),
             plotOutput("chart", height = "36vh"),
             p(class = "caption", textOutput("caption", inline = TRUE)),
-            div(class = "export-row", uiOutput("downloads")))))),
+            div(class = "export-row",
+                figure_link("figure_pdf", "Download PDF"),
+                figure_link("figure_code", "Download R code")))))),
     tags$footer(tags$cite("Functional Form Robustness in Akerlovian Selection Markets"),
                 span("Johannes G. Jaspersen and Cameron M. Ellis"))))
 
@@ -105,20 +113,14 @@ server <- function(input, output, session) {
     if (f$Qeq == f$N) return("The entire market is covered at the observed equilibrium. Deadweight loss is zero.")
     "The filled dot marks the observed equilibrium and the open dot marks the efficient allocation. The shaded area is deadweight loss."
   })
-  output$downloads <- renderUI({
-    f <- fit()
-    view <- input$view
-    req(view %in% names(figure_titles))
-    path <- tempfile(fileext = ".pdf")
-    on.exit(unlink(path))
-    write_figure_pdf(path, f, view, plotted_series())
-    code <- paste(figure_script(f, view), collapse = "\n")
-    file_link <- function(label, extension, uri) {
-      tags$a(class = "export-link", href = uri, download = paste0("welfare-bounds-", view, ".", extension), label)
-    }
-    tagList(file_link("Download PDF", "pdf", base64enc::dataURI(file = path, mime = "application/pdf")),
-            file_link("Download R code", "R", base64enc::dataURI(charToRaw(enc2utf8(code)), mime = "text/plain;charset=utf-8")))
-  })
+  output$figure_pdf <- downloadHandler(
+    filename = function() paste0("welfare-bounds-", input$view, ".pdf"),
+    contentType = "application/pdf",
+    content = function(path) write_figure_pdf(path, fit(), input$view, plotted_series()))
+  output$figure_code <- downloadHandler(
+    filename = function() paste0("welfare-bounds-", input$view, ".R"),
+    contentType = "text/plain; charset=utf-8",
+    content = function(path) writeLines(enc2utf8(figure_script(fit(), input$view)), path, useBytes = TRUE))
 }
 
 shinyApp(ui, server)

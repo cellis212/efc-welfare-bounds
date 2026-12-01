@@ -69,12 +69,11 @@ details p { margin: 9px 0 0; }
 .figure-head .shiny-input-container { max-width: 75%; }
 #chart { min-height: 270px; max-height: 355px; }
 .caption { font-size: 13px; margin: 8px 0 14px; }
-.export-row { border-top: 1px solid var(--rule); padding-top: 13px; }
-#downloads { display: flex; flex-wrap: wrap; gap: 10px; }
+.export-row { border-top: 1px solid var(--rule); padding-top: 13px; display: flex; flex-wrap: wrap; gap: 10px; }
 .export-link { display: inline-block; border: 1px solid #a8b9ae; border-radius: 4px; padding: 7px 12px; color: var(--teal); font-size: 13px; font-weight: 650; }
 .export-link:first-child { color: white; background: var(--teal); border-color: var(--teal); }
 .export-link:hover { text-decoration: underline; }
-#downloads.recalculating { pointer-events: none; opacity: .55; }
+.export-link.disabled { pointer-events: none; opacity: .55; }
 .input-error { border-left: 3px solid #ab613b; padding-left: 12px; margin: 15px 0 0; }
 .input-error p { margin: 4px 0 0; }
 footer { border-top: 1px solid var(--rule); padding: 15px 0 25px; margin-top: 26px; color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 15px; }
