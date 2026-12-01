@@ -49,12 +49,14 @@ ui <- fluidPage(
         tags$section(class = "summary-panel", "aria-live" = "polite", h2("Deadweight loss"), uiOutput("summary")),
         conditionalPanel(condition = "output.has_bounds === 'valid'",
           tags$section(class = "figure-panel",
+            h2(class = "print-title", textOutput("print_title", inline = TRUE)),
             div(class = "section-head figure-head", h2("Figure"),
                 selectInput("view", "Figure type", choices = setNames(names(figure_titles), figure_titles),
                             selected = "min", selectize = FALSE, width = "auto")),
             plotOutput("chart", height = "36vh"),
             p(class = "caption", textOutput("caption", inline = TRUE)),
             div(class = "export-row",
+                tags$button(type = "button", class = "export-link", onclick = "window.print()", "Print figure"),
                 figure_link("figure_pdf", "Download PDF"),
                 figure_link("figure_code", "Download R code")))))),
     tags$footer(tags$cite("Functional Form Robustness in Akerlovian Selection Markets"),
@@ -100,6 +102,11 @@ server <- function(input, output, session) {
 
   series <- reactive(band_sensitivity(fit()))
   plotted_series <- reactive(if (identical(input$view, "sensitivity")) series() else NULL)
+  output$print_title <- renderText({
+    req(input$view %in% names(figure_titles))
+    sprintf("%s (r = %s)", figure_titles[[input$view]], format(fit()$r))
+  })
+  outputOptions(output, "print_title", suspendWhenHidden = FALSE)
   output$chart <- renderPlot({
     req(input$view %in% names(figure_titles))
     draw_figure(fit(), input$view, plotted_series())

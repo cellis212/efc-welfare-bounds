@@ -21,7 +21,7 @@ Both slopes must be evaluated at the same equilibrium. Algorithm 1 requires `del
 
 ## Print or edit a figure
 
-Choose the lower-bound market curves, upper-bound market curves, or bounds across band widths. **Download PDF** saves the selected figure as a printable vector PDF. **Download R code** saves one self-contained script with the current inputs, solver, and plot. You can adapt the figure code for your own analysis. Edit the settings at the top of the script to change the estimates, colors, figure type, grid size, or PDF dimensions. Run it with base R, for example `Rscript welfare-bounds-min.R`.
+Choose the lower-bound market curves, upper-bound market curves, or bounds across band widths. **Print figure** opens your browser’s print dialog for the selected chart. **Download PDF** saves a vector PDF. **Download R code** saves one self-contained script with the current inputs, solver, and plot. You can adapt the figure code for your own analysis. Edit the settings at the top of the script to change the estimates, colors, figure type, grid size, or PDF dimensions. Run it with base R, for example `Rscript welfare-bounds-min.R`.
 
 The default solver evaluates 10,001 candidate switching prices. A finite grid can leave the reported minimum slightly above and maximum slightly below the exact extrema. Increase `n_grid` in the downloaded script to check numerical precision. In the sensitivity figure, the dots are calculated bounds at the displayed widths. The lines interpolate between them.
 

@@ -22,6 +22,11 @@ def check_exports(url, destination):
         expect(app.get_by_text("39.22", exact=True)).to_be_visible(timeout=30000)
         app.get_by_role("combobox", name="Figure type").select_option("sensitivity")
         expect(app.get_by_text("Dots show calculated bounds", exact=False)).to_be_visible(timeout=60000)
+        page.emulate_media(media="print")
+        expect(app.get_by_role("heading", name="Bounds across band widths (r = 0.45)")).to_be_visible()
+        expect(app.get_by_role("img")).to_be_visible()
+        expect(app.get_by_role("heading", name="Market inputs")).to_be_hidden()
+        page.emulate_media(media="screen")
 
         for label, suffix in [("Download PDF", "pdf"), ("Download R code", "R")]:
             with page.expect_download(timeout=30000) as pending:
