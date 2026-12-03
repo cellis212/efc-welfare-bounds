@@ -154,7 +154,8 @@ relative_figure <- function(series, guides, colors, title) {
   ticks <- sort(unique(c(10^powers, 2, 5)))
   ticks <- ticks[ticks >= limits[1] & ticks <= limits[2]]
   if (length(ticks) < 2L || length(ticks) > 8L) ticks <- axTicks(2)
-  axis(2, at = ticks, labels = format(ticks, trim = TRUE, scientific = FALSE, drop0trailing = TRUE), las = 1)
+  tick_labels <- vapply(ticks, function(x) format(x, trim = TRUE, digits = 3, scientific = x < .001 || x >= 1e4), character(1))
+  axis(2, at = ticks, labels = tick_labels, las = 1)
   abline(h = 1, col = "#82938A", lwd = 1.3)
   if (length(guides$references)) abline(v = guides$references, col = "#88938F", lty = 2)
   if (length(guides$se)) abline(v = guides$se, col = colors["average"], lty = 3, lwd = 1.4)
@@ -162,7 +163,7 @@ relative_figure <- function(series, guides, colors, title) {
   lines(series$r, series$rel_min, col = colors["marginal"], lwd = 2, lty = 2)
   legend("bottomleft", c("Maximum", "Minimum", "Affine estimate"), lty = c(1, 2, 1),
          lwd = c(2, 2, 1.3), col = c(colors[c("demand", "marginal")], "#82938A"),
-         bg = "white", box.lty = 0, text.col = "#263D3E", cex = .76, seg.len = 1.6)
+         bty = "n", text.col = "#263D3E", cex = .76, seg.len = 1.6)
   if (title) title(main = figure_titles[["relative"]], adj = 0, cex.main = 1.1, col.main = colors["demand"])
   if (length(key)) {
     par(mar = rep(0, 4))

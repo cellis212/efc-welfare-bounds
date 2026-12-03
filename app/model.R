@@ -82,11 +82,15 @@ relative_sweep <- function(market, max_r, n_grid = 10001L, intervals = 100L) {
   if (do.call(dwl_point, market) <= 0)
     stop("Relative bounds are undefined because the affine deadweight loss is zero. Choose an absolute-loss figure for this market.")
   # Use the same range solver, switching-price grid and zero-width anchor as the paper.
-  tab <- do.call(dwl_range, c(market, list(r_max = top, eps = 0, n_r = intervals,
-                                           n_grid = n_grid, plot = FALSE)))
+  tab <- tryCatch(do.call(dwl_range, c(market, list(r_max = top, eps = 0, n_r = intervals,
+                                                    n_grid = n_grid, plot = FALSE))),
+                  error = function(e) stop("The solver could not resolve the full range. Reduce the maximum plotted r.", call. = FALSE))
   values <- c(tab$rel_min, tab$rel_max)
   if (any(!is.finite(values)) || any(values <= 0) || any(tab$rel_min > tab$rel_max))
     stop("The log scale requires positive, finite bounds at every width. Reduce the maximum plotted r.")
+  tolerance <- sqrt(.Machine$double.eps)
+  if (any(tab$rel_min > 1 + tolerance) || any(tab$rel_max < 1 - tolerance))
+    stop("The numerical grid could not resolve bounds around the affine estimate throughout this range.")
   tab[c("r", "rel_min", "rel_max")]
 }
 
