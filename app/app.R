@@ -6,6 +6,9 @@ source("exports.R", local = TRUE)
 
 repo_url <- "https://github.com/cellis212/efc-welfare-bounds"
 efc_url <- "https://doi.org/10.1162/qjec.2010.125.3.877"
+efc_relative <- relative_defaults(efc_market)
+# The static build includes this small, solver-generated curve for an instant first view.
+example_curve <- if (file.exists("efc-relative.csv")) read.csv("efc-relative.csv") else NULL
 market_input <- function(id, label, symbol) {
   numericInput(id, tagList(label, tags$span(class = "symbol", symbol)),
                efc_market[[id]], step = "any", width = "100%")
@@ -47,28 +50,52 @@ ui <- fluidPage(
           p("The solver searches 10,001 switching prices for each positive band width. A finer grid can widen the interval slightly. You can set the grid size in the downloaded R code."))),
       div(class = "results-column",
         tags$section(class = "summary-panel", "aria-live" = "polite", h2("Deadweight loss"), uiOutput("summary")),
-        conditionalPanel(condition = "output.has_bounds === 'valid'",
+        conditionalPanel(condition = "output.has_market === 'valid'",
           tags$section(class = "figure-panel",
             h2(class = "print-title", textOutput("print_title", inline = TRUE)),
             div(class = "section-head figure-head", h2("Figure"),
                 selectInput("view", "Figure type", choices = setNames(names(figure_titles), figure_titles),
                             selected = "scenarios", selectize = FALSE, width = "auto")),
-            conditionalPanel(condition = "input.view === 'scenarios'",
+            conditionalPanel(condition = "input.view === 'relative'",
+              tags$details(class = "figure-settings", tags$summary("Figure 6 settings"),
+                div(class = "input-grid",
+                  numericInput("range_max", "Maximum plotted r", efc_relative$max_r, min = 0, max = 1, step = "any", width = "100%"),
+                  textInput("reference_r", "Reference widths (optional)", "0.20, 0.45", width = "100%"),
+                  numericInput("se_beta", "Demand slope SE (optional)", efc_relative$se[["beta"]], min = 0, step = "any", width = "100%"),
+                  numericInput("se_delta", "Average-cost slope SE (optional)", efc_relative$se[["delta"]], min = 0, step = "any", width = "100%")),
+                p("Separate reference widths with commas. Enter standard errors in the same units as their slopes. Only markers within the plotted range appear."))),
+            conditionalPanel(condition = "input.view === 'scenarios' && output.has_bounds === 'valid'",
               div(class = "comparison-frame", plotOutput("comparison", height = "100%"))),
-            conditionalPanel(condition = "input.view !== 'scenarios'", plotOutput("chart", height = "36vh")),
+            conditionalPanel(condition = "input.view === 'relative' || (input.view !== 'scenarios' && output.has_bounds === 'valid')",
+              plotOutput("chart", height = "36vh")),
             p(class = "caption", textOutput("caption", inline = TRUE)),
-            div(class = "export-row",
+            conditionalPanel(condition = "output.figure_ready === 'yes'", div(class = "export-row",
                 tags$button(type = "button", class = "export-link", onclick = "window.print()", "Print figure"),
                 figure_link("figure_pdf", "Download PDF"),
-                figure_link("figure_code", "Download R code")))))),
+                figure_link("figure_code", "Download R code"))))))),
     tags$footer(tags$cite("Functional Form Robustness in Akerlovian Selection Markets"),
                 span("Johannes G. Jaspersen and Cameron M. Ellis"))))
 
 server <- function(input, output, session) {
   market <- reactive(setNames(lapply(names(efc_market), function(id) input[[id]]), names(efc_market)))
+  update_guides <- function(settings) {
+    updateTextInput(session, "reference_r", value = paste(settings$references, collapse = ", "))
+    updateNumericInput(session, "se_beta", value = settings$se[["beta"]])
+    updateNumericInput(session, "se_delta", value = settings$se[["delta"]])
+  }
+  previous_example <- reactiveVal(TRUE)
+  observeEvent(market(), {
+    example <- is_efc_market(market())
+    if (example != previous_example()) {
+      previous_example(example)
+      update_guides(relative_defaults(market()))
+    }
+  })
   observeEvent(input$reset, {
     for (id in names(efc_market)) updateNumericInput(session, id, value = efc_market[[id]])
     updateNumericInput(session, "r", value = .2)
+    updateNumericInput(session, "range_max", value = efc_relative$max_r)
+    update_guides(efc_relative)
   })
   state <- reactive({
     tryCatch(list(fit = estimate_bounds(market(), input$r)),
@@ -77,9 +104,19 @@ server <- function(input, output, session) {
   fit <- reactive({ req(state()$fit); state()$fit })
   output$has_bounds <- renderText(if (is.null(state()$fit)) "invalid" else "valid")
   outputOptions(output, "has_bounds", suspendWhenHidden = FALSE)
+  market_limit <- reactive(tryCatch(admissible_band(market()), error = function(e) NULL))
+  output$has_market <- renderText(if (is.null(market_limit())) "invalid" else "valid")
+  outputOptions(output, "has_market", suspendWhenHidden = FALSE)
+  figure_fit <- reactive({
+    if (identical(input$view, "relative") && is.null(state()$fit)) {
+      req(!is.null(market_limit()))
+      return(estimate_bounds(market(), 0))
+    }
+    fit()
+  })
 
   output$band_note <- renderUI({
-    limit <- tryCatch(admissible_band(market()), error = function(e) NULL)
+    limit <- market_limit()
     if (!is.null(limit)) div(class = "range-note", strong("Supported range"), band_description(limit))
   })
   output$summary <- renderUI({
@@ -87,7 +124,7 @@ server <- function(input, output, session) {
     if (!is.null(s$error)) return(div(class = "input-error", strong("Check your inputs"), p(s$error)))
     f <- s$fit
     metric <- function(label, value) div(class = "metric", span(label), strong(format_welfare(value)))
-    unit <- if (identical(as.numeric(market()), as.numeric(efc_market))) {
+    unit <- if (is_efc_market(market())) {
       "USD per eligible employee-year"
     } else {
       "Price × quantity units"
@@ -98,9 +135,41 @@ server <- function(input, output, session) {
   })
 
   series <- reactive(band_sensitivity(fit()))
-  plotted_series <- reactive(if (identical(input$view, "sensitivity")) series() else NULL)
+  relative_curve <- reactive({
+    m <- market()
+    if (!is.null(example_curve) && is_efc_market(m) && identical(input$range_max, efc_relative$max_r))
+      return(example_curve)
+    withProgress(message = "Calculating Figure 6 across band widths",
+                 relative_sweep(m, input$range_max))
+  })
+  relative_state <- reactive({
+    req(!is.null(market_limit()))
+    tryCatch({
+      text <- trimws(input$reference_r)
+      refs <- if (length(text) && nzchar(text)) suppressWarnings(as.numeric(strsplit(text, ",", fixed = TRUE)[[1L]])) else numeric()
+      optional_se <- function(x) if (length(x)) x else NA_real_
+      settings <- list(max_r = input$range_max, references = refs,
+                       se = c(beta = optional_se(input$se_beta), delta = optional_se(input$se_delta)))
+      top <- relative_endpoint(market(), settings$max_r)
+      guides <- relative_guides(market(), settings, top)
+      list(settings = settings, guides = guides, curve = relative_curve())
+    }, error = function(e) list(error = conditionMessage(e)))
+  })
+  output$figure_ready <- renderText({
+    ready <- if (identical(input$view, "relative")) is.null(relative_state()$error) else !is.null(state()$fit)
+    if (ready) "yes" else "no"
+  })
+  outputOptions(output, "figure_ready", suspendWhenHidden = FALSE)
+  current_settings <- reactive({
+    if (!identical(input$view, "relative")) return(relative_defaults(market()))
+    s <- relative_state()
+    if (!is.null(s$error)) validate(need(FALSE, s$error))
+    s$settings
+  })
+  plotted_series <- reactive(switch(input$view, relative = relative_state()$curve, sensitivity = series(), NULL))
   output$print_title <- renderText({
     req(input$view %in% names(figure_titles))
+    if (input$view == "relative") return(figure_titles[["relative"]])
     sprintf("%s (r = %s)", figure_titles[[input$view]], format(fit()$r))
   })
   outputOptions(output, "print_title", suspendWhenHidden = FALSE)
@@ -113,9 +182,28 @@ server <- function(input, output, session) {
   }))
   output$chart <- renderPlot({
     req(input$view %in% names(figure_titles), input$view != "scenarios")
-    draw_figure(fit(), input$view, plotted_series())
-  }, res = 96, execOnResize = TRUE, alt = "Market curves or sensitivity of deadweight-loss bounds for the selected inputs.")
+    settings <- current_settings()
+    draw_figure(figure_fit(), input$view, plotted_series(), relative = settings)
+  }, res = 96, execOnResize = TRUE, alt = reactive({
+    if (identical(input$view, "relative")) {
+      s <- relative_state()
+      curve <- s$curve
+      if (!is.null(curve)) {
+        last <- tail(curve, 1)
+        description <- sprintf("Figure 6. Minimum and maximum deadweight loss relative to the affine estimate on a logarithmic scale. At r = %g the bounds are %.4g and %.4g times the affine estimate.",
+                               last$r, last$rel_min, last$rel_max)
+        return(paste(c(description, relative_guide_labels(s$guides)), collapse = " "))
+      }
+    }
+    "Market curves or sensitivity of deadweight-loss bounds for the selected inputs."
+  }))
   output$caption <- renderText({
+    if (input$view == "relative") {
+      curve <- relative_state()$curve
+      if (is.null(curve)) return("")
+      return(sprintf("Both bounds start at 1, the affine estimate. The curves trace the minimum and maximum on a logarithmic scale up to r = %g. Dashed vertical lines mark reference widths and dotted vertical lines mark one standard error relative to a slope's magnitude, when supplied.",
+                     max(curve$r)))
+    }
     f <- fit()
     if (input$view == "sensitivity") {
       if (f$r == 0) return("At zero band width, the lower bound, affine estimate, and upper bound coincide.")
@@ -131,11 +219,11 @@ server <- function(input, output, session) {
   output$figure_pdf <- downloadHandler(
     filename = function() paste0("welfare-bounds-", input$view, ".pdf"),
     contentType = "application/pdf",
-    content = function(path) write_figure_pdf(path, fit(), input$view, plotted_series()))
+    content = function(path) write_figure_pdf(path, figure_fit(), input$view, plotted_series(), relative = current_settings()))
   output$figure_code <- downloadHandler(
     filename = function() paste0("welfare-bounds-", input$view, ".R"),
     contentType = "text/plain; charset=utf-8",
-    content = function(path) writeLines(enc2utf8(figure_script(fit(), input$view)), path, useBytes = TRUE))
+    content = function(path) writeLines(enc2utf8(figure_script(figure_fit(), input$view, current_settings())), path, useBytes = TRUE))
 }
 
 shinyApp(ui, server)

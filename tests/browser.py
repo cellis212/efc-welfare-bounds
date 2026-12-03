@@ -2,6 +2,7 @@
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from threading import Thread
@@ -71,11 +72,47 @@ def check_exports(url, destination):
         page.emulate_media(media="screen")
 
         download_figure(page, app, "sensitivity", destination)
+
+        selector.select_option("relative")
+        chart = app.get_by_role("img", name=re.compile(r"Figure 6\. Minimum and maximum"))
+        expect(chart).to_have_attribute("alt", re.compile(r"At r = 0\.9 the bounds are 0\.003744 and 5\.902"), timeout=90000)
+        expect(app.get_by_text("Both bounds start at 1", exact=False)).to_be_visible()
+        page.emulate_media(media="print")
+        expect(app.get_by_role("heading", name="Relative bounds (Figure 6)")).to_be_visible()
+        expect(chart).to_be_visible()
+        expect(app.get_by_text("Figure 6 settings", exact=True)).to_be_hidden()
+        page.emulate_media(media="screen")
+        download_figure(page, app, "relative", destination)
+
+        app.get_by_text("Figure 6 settings", exact=True).click()
+        references = app.get_by_role("textbox", name="Reference widths (optional)")
+        references.fill("0.12, 0.3")
+        cost_se = app.get_by_role("spinbutton", name="Average-cost slope SE (optional)")
+        cost_se.fill("")
+        demand_se = app.get_by_role("spinbutton", name="Demand slope SE (optional)")
+        demand_se.fill("0.00014")
+        demand_se.press("Tab")
+        expect(chart).to_have_attribute("alt", re.compile(r"Reference r = 0\.12, 0\.30 Demand SE / \|slope\| = 0\.2$"))
+        custom = destination / "custom"
+        custom.mkdir()
+        download_figure(page, app, "relative", custom)
+        maximum = app.get_by_role("spinbutton", name="Maximum plotted r")
+        maximum.fill("1")
+        maximum.press("Tab")
+        expect(app.get_by_text("Choose a maximum plotted r", exact=False)).to_be_visible()
+        expect(app.get_by_role("link", name="Download PDF")).to_be_hidden()
+        maximum.fill("0.4")
+        maximum.press("Tab")
+        expect(chart).to_have_attribute("alt", re.compile(r"At r = 0\.4 the bounds are"), timeout=180000)
         browser.close()
 
     reproduce("scenarios", destination, ["Main case", "DWL = 9.50", "Worst case", "DWL = 19.33", "Best case", "DWL = 4.62"])
     reproduce("sensitivity", destination, ["Bounds across band widths", "0.45"])
-    print("Verified the three-scenario comparison and sensitivity plot in the downloaded and reproduced PDFs.")
+    reproduce("relative", destination, ["Relative bounds (Figure 6)", "DWL / affine estimate", "Maximum", "Minimum",
+                                        "Reference r = 0.20, 0.45", "Cost SE / slope = 0.411", "Demand SE / |slope| = 0.457"])
+    reproduce("relative", custom, ["Relative bounds (Figure 6)", "Reference r = 0.12, 0.30", "Demand SE / |slope| = 0.2"])
+    assert "Cost SE" not in PdfReader(custom / "browser-relative.pdf").pages[0].extract_text()
+    print("Verified the scenario, sensitivity, and Figure 6 downloads, including custom Figure 6 markers.")
 
 
 if __name__ == "__main__":

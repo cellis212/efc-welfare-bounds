@@ -67,6 +67,9 @@ details p { margin: 9px 0 0; }
 .figure-head label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .figure-head select { font-size: 13px; background: #f9faf7; padding-right: 4px; max-width: 100%; }
 .figure-head .shiny-input-container { max-width: 75%; }
+.figure-settings { border-top: 0; margin: 0 0 12px; padding: 0; }
+.figure-settings .input-grid { margin-top: 12px; }
+.figure-settings .input-grid > :nth-child(3) { grid-column: auto; }
 #chart { min-height: 270px; max-height: 355px; }
 .comparison-frame { height: 300px; }
 @container (max-width: 599px) {
@@ -93,7 +96,7 @@ footer { border-top: 1px solid var(--rule); padding: 15px 0 25px; margin-top: 26
 }
 @media print {
   body { background: white; }
-  .masthead, .intro, .inputs, .summary-panel, .figure-head, .export-row, footer { display: none; }
+  .masthead, .intro, .inputs, .summary-panel, .figure-head, .figure-settings, .export-row, footer { display: none; }
   .page, .workspace, .results-column { display: block; width: 100%; margin: 0; }
   .figure-panel { border: 0; margin: 0; padding: 0; break-inside: avoid; }
   .print-title { display: block; margin-bottom: 1em; font-size: 18pt; }

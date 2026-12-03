@@ -1,5 +1,5 @@
 scenario_labels <- c(main = "Main case", max = "Worst case", min = "Best case")
-figure_titles <- c(scenarios = "Deadweight loss by scenario", main = "Main case (affine)",
+figure_titles <- c(scenarios = "Deadweight loss by scenario", relative = "Relative bounds (Figure 6)", main = "Main case (affine)",
                    max = "Worst case (upper bound)", min = "Best case (lower bound)",
                    sensitivity = "Bounds across band widths")
 figure_colors <- c(demand = "#163D45", average = "#A3542D", marginal = "#167468",
@@ -120,14 +120,72 @@ sensitivity_figure <- function(result, series, colors) {
          lwd = 2, col = colors[c("marginal", "demand", "average")], cex = .80, seg.len = 1.5)
 }
 
-draw_figure <- function(result, view, series = NULL, colors = figure_colors, title = FALSE) {
+relative_guide_labels <- function(guides) {
+  key <- character()
+  if (length(guides$references)) {
+    ref_label <- if (length(guides$references) <= 3L)
+      paste("Reference r =", paste(format(guides$references, trim = TRUE, digits = 3), collapse = ", "))
+    else "Reference widths"
+    key <- ref_label
+  }
+  if (length(guides$se)) {
+    labels <- c(delta = "Cost SE / slope", beta = "Demand SE / |slope|")
+    key <- c(key, sprintf("%s = %.3g", labels[names(guides$se)], guides$se))
+  }
+  key
+}
+
+relative_figure <- function(series, guides, colors, title) {
+  # Keep the guide labels out of the data region when two vertical lines nearly coincide.
+  key <- relative_guide_labels(guides)
+  if (length(key)) {
+    columns <- if (par("din")[1] < 6.2) 1L else length(key)
+    rows <- ceiling(length(key) / columns)
+    layout(matrix(1:2, ncol = 1L), heights = c(1, lcm(2.54 * (.12 + .18 * rows))))
+  }
+  par(mar = c(3.25, 4.4, if (title) 2.5 else .6, .85), mgp = c(2.1, .55, 0), cex.axis = .83)
+  limits <- range(c(series$rel_min, series$rel_max, 1))
+  if (diff(range(log10(limits))) < .02) limits <- limits * c(.95, 1.05)
+  plot(NA, xlim = range(series$r), ylim = limits, log = "y", yaxt = "n",
+       xlab = "Gradient band width (r)", ylab = "", las = 1)
+  mtext("DWL / affine estimate", side = 2, line = 3.3, cex = .9, col = "#263D3E")
+  # The original figure labels powers of ten and the multiples 2 and 5 above one.
+  powers <- seq(floor(log10(limits[1])), ceiling(log10(limits[2])))
+  ticks <- sort(unique(c(10^powers, 2, 5)))
+  ticks <- ticks[ticks >= limits[1] & ticks <= limits[2]]
+  if (length(ticks) < 2L || length(ticks) > 8L) ticks <- axTicks(2)
+  axis(2, at = ticks, labels = format(ticks, trim = TRUE, scientific = FALSE, drop0trailing = TRUE), las = 1)
+  abline(h = 1, col = "#82938A", lwd = 1.3)
+  if (length(guides$references)) abline(v = guides$references, col = "#88938F", lty = 2)
+  if (length(guides$se)) abline(v = guides$se, col = colors["average"], lty = 3, lwd = 1.4)
+  lines(series$r, series$rel_max, col = colors["demand"], lwd = 2)
+  lines(series$r, series$rel_min, col = colors["marginal"], lwd = 2, lty = 2)
+  legend("bottomleft", c("Maximum", "Minimum", "Affine estimate"), lty = c(1, 2, 1),
+         lwd = c(2, 2, 1.3), col = c(colors[c("demand", "marginal")], "#82938A"),
+         bg = "white", box.lty = 0, text.col = "#263D3E", cex = .76, seg.len = 1.6)
+  if (title) title(main = figure_titles[["relative"]], adj = 0, cex.main = 1.1, col.main = colors["demand"])
+  if (length(key)) {
+    par(mar = rep(0, 4))
+    plot.new()
+    has_refs <- length(guides$references) > 0L
+    legend("center", key, ncol = columns, lty = c(if (has_refs) 2, rep(3, length(guides$se))),
+           col = c(if (has_refs) "#88938F", rep(colors["average"], length(guides$se))),
+           lwd = 1.4, bty = "n", text.col = "#263D3E", cex = .73, seg.len = 1.3, x.intersp = .5)
+  }
+}
+
+draw_figure <- function(result, view, series = NULL, colors = figure_colors, title = FALSE,
+                        relative = relative_defaults(result)) {
   stopifnot(view %in% names(figure_titles))
   old_par <- par(no.readonly = TRUE)
   on.exit(par(old_par))
   par(mar = c(3.5, 4.4, if (title) 2.8 else .5, 1), mgp = c(2.45, .65, 0),
                  bty = "l", tcl = -.25, col.axis = "#425453", col.lab = "#263D3E",
                  fg = "#879792", family = "sans")
-  if (view == "sensitivity") {
+  if (view == "relative") {
+    if (is.null(series)) series <- relative_sweep(result[names(efc_market)], relative$max_r, result$n_grid)
+    relative_figure(series, relative_guides(result, relative, max(series$r)), colors, title)
+  } else if (view == "sensitivity") {
     sensitivity_figure(result, series, colors)
     if (title) title(main = sprintf("%s  (r = %s)", figure_titles[[view]], format(result$r)),
                      adj = 0, cex.main = 1.1, col.main = colors["demand"])
@@ -137,8 +195,8 @@ draw_figure <- function(result, view, series = NULL, colors = figure_colors, tit
 }
 
 write_figure_pdf <- function(file, result, view, series = NULL, width = if (view == "scenarios") 10 else 7.5,
-                             height = 4.7, colors = figure_colors) {
+                             height = 4.7, colors = figure_colors, relative = relative_defaults(result)) {
   grDevices::pdf(file, width = width, height = height, useDingbats = FALSE, title = figure_titles[[view]])
   on.exit(grDevices::dev.off())
-  draw_figure(result, view, series, colors, title = TRUE)
+  draw_figure(result, view, series, colors, title = TRUE, relative = relative)
 }

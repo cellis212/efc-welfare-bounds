@@ -39,6 +39,30 @@ stopifnot(all(diff(series$lower) <= 0), all(diff(series$upper) >= 0),
 limited <- list(N = 1, Peq = 100, Qeq = .5, beta = -.01, delta = .3)
 limit <- admissible_band(limited)
 stopifnot(limit < 1, all(is.finite(values(estimate_bounds(limited, limit)))))
+
+# The published Figure 6 uses 100 intervals plus the affine anchor. Compare its
+# midpoint and endpoint directly with the dollar-valued bounds at the same r.
+settings <- relative_defaults(efc_market)
+paper_curve <- relative_sweep(efc_market, settings$max_r)
+f90 <- estimate_bounds(efc_market, .9)
+stopifnot(nrow(paper_curve) == 101L, identical(paper_curve$r, seq(0, .9, length.out = 101L)),
+          all(paper_curve[1L, -1L] == 1),
+          isTRUE(all.equal(unname(unlist(paper_curve[51L, -1L])), values(f45)[c(1, 3)] / f45$point)),
+          isTRUE(all.equal(unname(unlist(paper_curve[101L, -1L])), values(f90)[c(1, 3)] / f90$point)),
+          all(diff(paper_curve$rel_min) <= 0), all(diff(paper_curve$rel_max) >= 0))
+guides <- relative_guides(efc_market, settings, .9)
+stopifnot(identical(guides$references, c(.2, .45)),
+          isTRUE(all.equal(guides$se, c(delta = .06388 / .15524, beta = .00032 / .00070))),
+          length(relative_guides(efc_market, settings, .1)$se) == 0L)
+custom <- relative_defaults(limited)
+stopifnot(length(custom$references) == 0L, all(is.na(custom$se)),
+          tail(relative_sweep(limited, .9, intervals = 4L)$r, 1) == limit)
+custom$se["delta"] <- .03
+stopifnot(isTRUE(all.equal(relative_guides(limited, custom, limit)$se, c(delta = .1))))
+expect_error(relative_sweep(full[names(efc_market)], .9), "affine deadweight loss is zero")
+expect_error(relative_sweep(efc_market, 1), "greater than zero and below one")
+expect_error(relative_guides(efc_market, modifyList(settings, list(references = NA_real_)), .9), "reference widths")
+expect_error(relative_guides(efc_market, modifyList(settings, list(se = c(beta = -.01, delta = NA_real_))), .9), "standard error")
 expect_error(estimate_bounds(limited, limit + 1e-5), "supported gradient band")
 expect_error(estimate_bounds(efc_market, 1), "supported gradient band")
 expect_error(estimate_bounds(efc_market, -.1), "supported gradient band")
@@ -60,6 +84,16 @@ testServer(server, {
   session$setInputs(Qeq = .6, r = .45, view = "sensitivity")
   stopifnot(output$has_bounds == "valid", grepl("Price × quantity", output$summary$html),
             any(startsWith(readLines(output$figure_code), 'view <- "sensitivity"')))
+  session$setInputs(view = "relative", range_max = .3, reference_r = "0.1, 0.25", se_beta = .00014, se_delta = NA_real_)
+  stopifnot(output$figure_ready == "yes", grepl("up to r = 0.3", output$caption, fixed = TRUE),
+            any(grepl("references = c(0.1, 0.25)", readLines(output$figure_code), fixed = TRUE)))
+  session$setInputs(r = 1)
+  stopifnot(output$has_bounds == "invalid", output$figure_ready == "yes",
+            identical(readBin(output$figure_pdf, "raw", 5L), charToRaw("%PDF-")))
+  session$setInputs(range_max = 1)
+  stopifnot(output$figure_ready == "no", grepl("maximum plotted r", relative_state()$error))
+  session$setInputs(Qeq = 1, range_max = .9)
+  stopifnot(output$figure_ready == "no", grepl("affine deadweight loss is zero", relative_state()$error))
 })
 
 # The exported file must also work in an empty directory with only base R.
@@ -79,10 +113,11 @@ for (view in names(figure_titles)) {
 }
 for (f in list(zero, full)) {
   for (view in names(figure_titles)) {
+    if (view == "relative" && f$point == 0) next
     path <- tempfile()
-    series <- if (view == "sensitivity") band_sensitivity(f) else NULL
+    series <- switch(view, relative = paper_curve, sensitivity = band_sensitivity(f), NULL)
     write_figure_pdf(path, f, view, series)
     stopifnot(identical(readBin(path, "raw", 5L), charToRaw("%PDF-")))
   }
 }
-message("Checked reference bounds, shaded areas in all three scenarios, eligibility, Shiny outputs and standalone PDF reproduction.")
+message("Checked reference bounds, shaded areas, Figure 6 ratios and guides, eligibility, Shiny outputs and standalone PDF reproduction.")

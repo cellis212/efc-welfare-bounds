@@ -30,6 +30,9 @@ jobs:
       - name: Build browser app
         shell: Rscript {0}
         run: |
+          source('app/engine/robust_bounds.R')
+          source('app/model.R')
+          write.csv(relative_sweep(efc_market, relative_defaults(efc_market)$max_r), 'app/efc-relative.csv', row.names = FALSE)
           shinylive::export('app', 'site', assets_version = '0.10.12', wasm_packages = FALSE,
                             template_params = list(title = 'Welfare loss bounds'))
       - name: Test browser downloads

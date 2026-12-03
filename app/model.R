@@ -1,6 +1,10 @@
 # Rounded estimates from Einav, Finkelstein, and Cullen (2010), Table III.
 efc_market <- list(N = 1, Peq = 463.5, Qeq = 0.617, beta = -0.00070, delta = 0.15524)
 
+is_efc_market <- function(market) {
+  all(vapply(names(efc_market), function(id) isTRUE(market[[id]] == efc_market[[id]]), logical(1)))
+}
+
 admissible_band <- function(market) {
   complete <- vapply(market, function(x) is.numeric(x) && length(x) == 1L && is.finite(x), logical(1))
   if (!all(complete)) stop("Enter a finite number for every market input.")
@@ -58,4 +62,42 @@ band_sensitivity <- function(result, intervals = 10L) {
   radii <- seq(0, result$r, length.out = intervals + 1L)
   estimates <- lapply(head(radii, -1L), function(r) endpoint(r, estimate_bounds(market, r, result$n_grid)))
   as.data.frame(do.call(rbind, c(estimates, list(endpoint(result$r, result)))))
+}
+
+# Figure 6 uses Table III's standard errors and the widths from Figures 4 and 5.
+relative_defaults <- function(market) {
+  example <- is_efc_market(market)
+  list(max_r = .9, references = if (example) c(.2, .45) else numeric(),
+       se = if (example) c(beta = .00032, delta = .06388) else c(beta = NA_real_, delta = NA_real_))
+}
+
+relative_endpoint <- function(market, max_r) {
+  if (length(max_r) != 1L || !is.finite(max_r) || max_r <= 0 || max_r >= 1)
+    stop("Choose a maximum plotted r greater than zero and below one.")
+  min(max_r, admissible_band(market))
+}
+
+relative_sweep <- function(market, max_r, n_grid = 10001L, intervals = 100L) {
+  top <- relative_endpoint(market, max_r)
+  if (do.call(dwl_point, market) <= 0)
+    stop("Relative bounds are undefined because the affine deadweight loss is zero. Choose an absolute-loss figure for this market.")
+  # Use the same range solver, switching-price grid and zero-width anchor as the paper.
+  tab <- do.call(dwl_range, c(market, list(r_max = top, eps = 0, n_r = intervals,
+                                           n_grid = n_grid, plot = FALSE)))
+  values <- c(tab$rel_min, tab$rel_max)
+  if (any(!is.finite(values)) || any(values <= 0) || any(tab$rel_min > tab$rel_max))
+    stop("The log scale requires positive, finite bounds at every width. Reduce the maximum plotted r.")
+  tab[c("r", "rel_min", "rel_max")]
+}
+
+relative_guides <- function(market, settings, top) {
+  refs <- settings$references
+  if (any(!is.finite(refs)) || any(refs < 0 | refs >= 1))
+    stop("Enter reference widths from zero up to, but excluding, one, separated by commas.")
+  se <- settings$se
+  if (any(!is.na(se) & (!is.finite(se) | se < 0)))
+    stop("A standard error must be nonnegative and finite. Leave it blank to omit its line.")
+  ratios <- se[c("delta", "beta")] / abs(c(delta = market$delta, beta = market$beta))
+  list(references = sort(unique(refs[refs <= top])),
+       se = ratios[is.finite(ratios) & ratios <= top])
 }
