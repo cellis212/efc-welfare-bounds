@@ -7,6 +7,7 @@ source("exports.R", local = TRUE)
 repo_url <- "https://github.com/cellis212/efc-welfare-bounds"
 efc_url <- "https://doi.org/10.1162/qjec.2010.125.3.877"
 efc_relative <- relative_defaults(efc_market)
+band_slider_max <- 0.99
 # The static build includes this small, solver-generated curve for an instant first view.
 example_curve <- if (file.exists("efc-relative.csv")) read.csv("efc-relative.csv") else NULL
 market_input <- function(id, label, symbol) {
@@ -39,8 +40,9 @@ ui <- fluidPage(
           market_input("N", "Market size", "N"), market_input("Qeq", "Equilibrium quantity", "Qₑ"),
           market_input("Peq", "Equilibrium price", "Pₑ"),
           market_input("beta", "Demand slope", "β"), market_input("delta", "Average-cost slope", "δ")),
-        div(class = "band-input", numericInput("r", tagList("Gradient band width", span(class = "symbol", "r")),
-                                                .2, step = "any", width = "100%"),
+        div(class = "band-input", sliderInput("r", tagList("Gradient band width", span(class = "symbol", "r")),
+                                               min = 0, max = band_slider_max, value = .2, step = .01,
+                                               ticks = FALSE, width = "100%"),
             p("At 0.20, both slopes may deviate by up to 20% from their estimated values."),
             uiOutput("band_note")),
         tags$details(tags$summary("Inputs and method"),
@@ -93,7 +95,7 @@ server <- function(input, output, session) {
   })
   observeEvent(input$reset, {
     for (id in names(efc_market)) updateNumericInput(session, id, value = efc_market[[id]])
-    updateNumericInput(session, "r", value = .2)
+    updateSliderInput(session, "r", value = .2)
     updateNumericInput(session, "range_max", value = efc_relative$max_r)
     update_guides(efc_relative)
   })
@@ -117,7 +119,9 @@ server <- function(input, output, session) {
 
   output$band_note <- renderUI({
     limit <- market_limit()
-    if (!is.null(limit)) div(class = "range-note", strong("Supported range"), band_description(limit))
+    if (!is.null(limit) && limit < band_slider_max) {
+      div(class = "range-note", strong("Supported range for this market"), band_description(limit))
+    }
   })
   output$summary <- renderUI({
     s <- state()

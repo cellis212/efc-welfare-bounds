@@ -17,7 +17,7 @@ The calculator opens with the rounded Alcoa family-coverage estimates from Table
 | `delta` | Positive average-cost slope, measured as the change in average cost per unit increase in price. |
 | `r` | Relative slope deviation. At `r = 0.20`, admissible slope magnitudes lie between 80% and 120% of their estimated magnitudes. |
 
-Both slopes must be evaluated at the same equilibrium. Algorithm 1 requires `delta * Qeq < abs(beta) * Peq * (1 - 2 * delta)`. For eligible estimates, the app accepts positive `r < 1` up to and including `1 / (2 * delta) - 1 - Qeq / (2 * abs(beta) * Peq)`. Enter `r = 0` to see the affine benchmark. The bounds measure functional-form sensitivity, conditional on the inputs. Welfare is in price times quantity units.
+Both slopes must be evaluated at the same equilibrium. Algorithm 1 requires `delta * Qeq < abs(beta) * Peq * (1 - 2 * delta)`. The gradient band slider runs from 0 to 0.99 in steps of 0.01. For eligible estimates, Algorithm 1 requires positive `r < 1` up to and including `1 / (2 * delta) - 1 - Qeq / (2 * abs(beta) * Peq)`. The app displays this market-specific limit when it is below 0.99. Select `r = 0` to see the affine benchmark. The bounds measure functional-form sensitivity, conditional on the inputs. Welfare is in price times quantity units.
 
 ## Print or edit a figure
 

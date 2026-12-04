@@ -38,6 +38,16 @@ def reproduce(view, destination, expected_labels):
     check_pdf()
 
 
+def select_band_width(app, width):
+    track = app.locator(".band-input .irs-line")
+    expect(track).to_be_visible()
+    track_size = track.bounding_box()
+    handle_width = app.locator(".band-input .irs-handle").bounding_box()["width"]
+    x = handle_width / 2 + (track_size["width"] - handle_width) * width / 0.99
+    track.click(position={"x": x, "y": track_size["height"] / 2}, force=True)
+    expect(app.locator("#r")).to_have_value(f"{width:g}")
+
+
 def check_exports(url, destination):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome")
@@ -56,9 +66,19 @@ def check_exports(url, destination):
         expect(app.get_by_role("heading", name="Market inputs")).to_be_hidden()
         page.emulate_media(media="screen")
         download_figure(page, app, "scenarios", destination)
-        radius = app.get_by_role("spinbutton", name="Gradient band width r")
-        radius.fill("0.45")
-        radius.press("Tab")
+        radius = app.locator("#r")
+        expect(radius).to_have_attribute("data-min", "0")
+        expect(radius).to_have_attribute("data-max", "0.99")
+        expect(radius).to_have_attribute("data-step", "0.01")
+        expect(app.locator(".band-input .irs-max")).to_have_text("0.99")
+        select_band_width(app, 0)
+        expect(app.get_by_text("At zero band width, all three scenarios coincide.", exact=False)).to_be_visible()
+        select_band_width(app, 0.99)
+        expect(app.get_by_text("59.82", exact=True)).to_be_visible(timeout=30000)
+        app.get_by_role("button", name="Reset example").click()
+        expect(radius).to_have_value("0.2")
+        expect(app.get_by_role("img", name=description)).to_be_visible(timeout=30000)
+        select_band_width(app, 0.45)
         expect(app.get_by_text("39.22", exact=True)).to_be_visible(timeout=30000)
         expect(app.get_by_role("img", name="Deadweight loss by scenario", exact=False)).to_have_attribute(
             "alt", "Deadweight loss by scenario. Main case (affine estimate) 9.50. "

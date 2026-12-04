@@ -18,7 +18,8 @@ body {
 .container-fluid { padding: 0; }
 a { color: var(--teal); text-underline-offset: .15em; }
 a:hover, a:focus { color: #073e34; }
-a:focus-visible, button:focus-visible, summary:focus-visible, .form-control:focus-visible {
+a:focus-visible, button:focus-visible, summary:focus-visible, .form-control:focus-visible,
+.band-input .irs-line:focus-visible {
   outline: 3px solid #197a67;
   outline-offset: 3px;
 }
@@ -51,6 +52,11 @@ h2 { font-size: 25px; font-weight: 500; line-height: 1.15; margin: 0; letter-spa
 .form-control:focus { box-shadow: none; border-color: var(--teal); }
 .band-input { margin-top: 19px; padding-top: 15px; border-top: 1px solid var(--rule); }
 .band-input p { margin: 8px 0 10px; }
+.band-input .irs--shiny .irs-bar, .band-input .irs--shiny .irs-single {
+  background-color: var(--teal);
+  border-color: var(--teal);
+}
+.band-input .irs--shiny .irs-handle { border-color: var(--teal); background-color: white; }
 .range-note { color: var(--teal); font-size: 12px; }
 .range-note strong { display: block; }
 details { border-top: 1px solid var(--rule); margin-top: 15px; padding-top: 12px; }
